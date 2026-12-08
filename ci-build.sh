@@ -17,6 +17,23 @@ cp -f pacman.conf /etc/pacman.conf
 pacman --noconfirm -Scc
 pacman --noconfirm -Sy
 
+# Extract only files under $2 (default: bin dir) from an upstream msys2 package,
+# without registering the package, so we get its DLLs but not its headers/libs.
+extract_upstream_files() {
+  local pkgfile
+  pacman --noconfirm -Sddw "$MINGW_ARCH/${MINGW_PACKAGE_PREFIX}-$1"
+  pkgfile=$(basename $(pacman -Sddp "$MINGW_ARCH/${MINGW_PACKAGE_PREFIX}-$1"))
+  echo "Extracting ${2:-${MINGW_ARCH}/bin} from ${pkgfile}"
+  tar -xvf "/var/cache/pacman/pkg/${pkgfile}" -C / "${2:-${MINGW_ARCH}/bin}"
+}
+
+# On ucrt64, install upstream gcc-libs first (without deps), so that the toolchain
+# does not pull in upstream libgomp, whose static libs conflict with our pinned gcc.
+# On clang, gcc-libs is provided by our pinned libc++ which must come with its deps.
+if [ "$MINGW_ARCH" == "ucrt64" ]; then
+  pacman --noconfirm --needed -Sdd ${MINGW_PACKAGE_PREFIX}-{gcc-libs,libwinpthread}
+fi
+
 # Downgrades to be compatible with rtools
 pacman --noconfirm --needed -S patch make unzip pactoys
 pacman --noconfirm -S ${MINGW_PACKAGE_PREFIX}-{cc,libtre,pkgconf,xz,winpthreads-git,headers-git,crt}
@@ -24,20 +41,14 @@ pacman --noconfirm -S ${MINGW_PACKAGE_PREFIX}-{cc,libtre,pkgconf,xz,winpthreads-
 # Some upstream DLL files
 pacman --noconfirm --needed -Sdd ${MINGW_PACKAGE_PREFIX}-{gcc-libs,libwinpthread}
 
+# Upstream gcc-libs no longer ships libgomp-1.dll (split into libgomp package)
+if [ "$MINGW_ARCH" == "ucrt64" ]; then
+  extract_upstream_files libgomp "${MINGW_ARCH}/bin/libgomp-1.dll"
+fi
+
 # Avoid libssp dependency
 sed -i 's/-Wp,-D_FORTIFY_SOURCE=2//g' /etc/makepkg_mingw.d/*.conf
 sed -i 's/-fstack-protector-strong//g' /etc/makepkg_mingw.d/*.conf
-
-# On clang we do not have a seprate gcc-libs and headers packages.
-# However we may need a recent libc++.dll at build time, but we do not want the
-# headers/static libs from the upstream msys2 package. So only extract its bin dir.
-if [ "$MINGW_ARCH" != "ucrt64" ]; then
-pacman --noconfirm -Sddw $MINGW_ARCH/${MINGW_PACKAGE_PREFIX}-libc++
-pkgfile=$(basename $(pacman -Sddp $MINGW_ARCH/${MINGW_PACKAGE_PREFIX}-libc++))
-echo "Extracting ${MINGW_ARCH}/bin from ${pkgfile}"
-tar -xvf "/var/cache/pacman/pkg/${pkgfile}" -C / "${MINGW_ARCH}/bin"
-unset pkgfile
-fi
 
 # Initiate git
 #git_config user.email 'ci@msys2.org'
