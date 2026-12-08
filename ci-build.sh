@@ -27,13 +27,19 @@ extract_upstream_files() {
   tar -xvf "/var/cache/pacman/pkg/${pkgfile}" -C / "${2:-${MINGW_ARCH}/bin}"
 }
 
-# Some upstream DLL files. Install these first so that upstream gcc-libs does
-# not pull in upstream libgomp, whose static libs conflict with our pinned gcc.
-pacman --noconfirm --needed -Sdd ${MINGW_PACKAGE_PREFIX}-{gcc-libs,libwinpthread}
+# On ucrt64, install upstream gcc-libs first (without deps), so that the toolchain
+# does not pull in upstream libgomp, whose static libs conflict with our pinned gcc.
+# On clang, gcc-libs is provided by our pinned libc++ which must come with its deps.
+if [ "$MINGW_ARCH" == "ucrt64" ]; then
+  pacman --noconfirm --needed -Sdd ${MINGW_PACKAGE_PREFIX}-{gcc-libs,libwinpthread}
+fi
 
 # Downgrades to be compatible with rtools
 pacman --noconfirm --needed -S patch make unzip pactoys
 pacman --noconfirm -S ${MINGW_PACKAGE_PREFIX}-{cc,libtre,pkgconf,xz,winpthreads-git,headers-git,crt}
+
+# Some upstream DLL files
+pacman --noconfirm --needed -Sdd ${MINGW_PACKAGE_PREFIX}-{gcc-libs,libwinpthread}
 
 # Upstream binutils links to libz-1.dll (zlib >= 1.4). Until our own zlib in
 # ${MINGW_ARCH}-libs provides that DLL, take it from the upstream zlib package.
@@ -56,8 +62,9 @@ sed -i 's/-fstack-protector-strong//g' /etc/makepkg_mingw.d/*.conf
 # On clang we do not have a seprate gcc-libs and headers packages.
 # However we may need a recent libc++.dll at build time, but we do not want the
 # headers/static libs from the upstream msys2 package. So only extract its bin dir.
+# Upstream has moved libc++.dll from libc++ into a separate libc++-runtime package.
 if [ "$MINGW_ARCH" != "ucrt64" ]; then
-  extract_upstream_files libc++
+  extract_upstream_files libc++-runtime
 fi
 
 # Initiate git
