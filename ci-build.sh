@@ -17,12 +17,37 @@ cp -f pacman.conf /etc/pacman.conf
 pacman --noconfirm -Scc
 pacman --noconfirm -Sy
 
+# Extract only files under $2 (default: bin dir) from an upstream msys2 package,
+# without registering the package, so we get its DLLs but not its headers/libs.
+extract_upstream_files() {
+  local pkgfile
+  pacman --noconfirm -Sddw "$MINGW_ARCH/${MINGW_PACKAGE_PREFIX}-$1"
+  pkgfile=$(basename $(pacman -Sddp "$MINGW_ARCH/${MINGW_PACKAGE_PREFIX}-$1"))
+  echo "Extracting ${2:-${MINGW_ARCH}/bin} from ${pkgfile}"
+  tar -xvf "/var/cache/pacman/pkg/${pkgfile}" -C / "${2:-${MINGW_ARCH}/bin}"
+}
+
+# Some upstream DLL files. Install these first so that upstream gcc-libs does
+# not pull in upstream libgomp, whose static libs conflict with our pinned gcc.
+pacman --noconfirm --needed -Sdd ${MINGW_PACKAGE_PREFIX}-{gcc-libs,libwinpthread}
+
 # Downgrades to be compatible with rtools
 pacman --noconfirm --needed -S patch make unzip pactoys
 pacman --noconfirm -S ${MINGW_PACKAGE_PREFIX}-{cc,libtre,pkgconf,xz,winpthreads-git,headers-git,crt}
 
-# Some upstream DLL files
-pacman --noconfirm --needed -Sdd ${MINGW_PACKAGE_PREFIX}-{gcc-libs,libwinpthread}
+# Upstream binutils links to libz-1.dll (zlib >= 1.4). Until our own zlib in
+# ${MINGW_ARCH}-libs provides that DLL, take it from the upstream zlib package.
+zlibpkg=$(basename $(pacman -Sddp ${MINGW_PACKAGE_PREFIX}-zlib))
+pacman --noconfirm -Sddw ${MINGW_PACKAGE_PREFIX}-zlib
+if ! tar -tf "/var/cache/pacman/pkg/${zlibpkg}" | grep -q "bin/libz-1.dll"; then
+  extract_upstream_files zlib "${MINGW_ARCH}/bin/libz-1.dll"
+fi
+unset zlibpkg
+
+# Upstream gcc-libs no longer ships libgomp-1.dll (split into libgomp package)
+if [ "$MINGW_ARCH" == "ucrt64" ]; then
+  extract_upstream_files libgomp "${MINGW_ARCH}/bin/libgomp-1.dll"
+fi
 
 # Avoid libssp dependency
 sed -i 's/-Wp,-D_FORTIFY_SOURCE=2//g' /etc/makepkg_mingw.d/*.conf
@@ -32,11 +57,7 @@ sed -i 's/-fstack-protector-strong//g' /etc/makepkg_mingw.d/*.conf
 # However we may need a recent libc++.dll at build time, but we do not want the
 # headers/static libs from the upstream msys2 package. So only extract its bin dir.
 if [ "$MINGW_ARCH" != "ucrt64" ]; then
-pacman --noconfirm -Sddw $MINGW_ARCH/${MINGW_PACKAGE_PREFIX}-libc++
-pkgfile=$(basename $(pacman -Sddp $MINGW_ARCH/${MINGW_PACKAGE_PREFIX}-libc++))
-echo "Extracting ${MINGW_ARCH}/bin from ${pkgfile}"
-tar -xvf "/var/cache/pacman/pkg/${pkgfile}" -C / "${MINGW_ARCH}/bin"
-unset pkgfile
+  extract_upstream_files libc++
 fi
 
 # Initiate git
@@ -80,7 +101,7 @@ for package in "${packages[@]}"; do
     execute 'Building binary' makepkg-mingw --noconfirm --noprogressbar --nocheck --skippgpcheck --syncdeps --rmdeps --cleanbuild
     #MINGW_ARCH=mingw64 execute 'Building source' makepkg-mingw --noconfirm --noprogressbar --skippgpcheck --allsource
     execute 'List output contents' ls -ltr
-    execute 'Installing' yes:pacman --noprogressbar --upgrade --noconfirm *.pkg.tar.xz
+    execute 'Installing' yes:pacman --noprogressbar --upgrade --noconfirm --overwrite "${MINGW_PREFIX}/bin/libz-1.dll" *.pkg.tar.xz
     execute 'Checking Binaries' find ./pkg -regex ".*\.\(exe\|dll\|a\|pc\)"
     execute 'Copying binary package' mv *.pkg.tar.xz ../artifacts
     #execute 'Copying source package' mv *.src.tar.gz ../sourcepkg
