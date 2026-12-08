@@ -3,7 +3,7 @@
 _realname=openssl
 pkgbase=mingw-w64-${_realname}
 pkgname=("${MINGW_PACKAGE_PREFIX}-${_realname}")
-pkgver=3.5.8
+pkgver=3.5.10
 pkgrel=1
 pkgdesc="The Open Source toolkit for Secure Sockets Layer and Transport Layer Security (mingw-w64)"
 arch=('any')
@@ -24,7 +24,7 @@ source=("https://github.com/openssl/openssl/releases/download/openssl-${pkgver}/
         '002-relocation.patch'
         'pathtools.c'
         'pathtools.h')
-sha256sums=('a8f84a39918ec6415ce765d9b429d313ba97b8143169c172e734b9514464f5b2'
+sha256sums=('809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03'
             'SKIP'
             '21b96771b401442570e885c2d5689a359a91e86dcbf5511db3667202b6c1fa8a'
             '2459bbd32803b262ac8afc6ec3a75ff2eacd98a30ee2ec7348133ccde4907fae'
